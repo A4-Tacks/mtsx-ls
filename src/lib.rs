@@ -1092,16 +1092,22 @@ mod tests {
         expect.assert_eq(&completions);
     }
 
+    fn pos_mark(start: lsp_types::Position, src: &Span) -> String {
+        let line = start.line+1;
+        let column = start.character+1;
+        let preview = src.text().lines().nth(start.line as usize).unwrap().trim();
+        let mark = format!("{line}:{column}");
+        format!("{mark:<7} {preview}")
+    }
+
     #[track_caller]
     fn check_goto_define(src: &str, expect: Expect) {
         let index = src.find("$0").expect("must a `$0`");
         let src = src.replacen("$0", "", 1);
         let src = Span::new_full(src);
         let pos = lsp_pos(&src.create(TextRange::empty(TextSize::new(index.try_into().unwrap()))));
-        let lsp_types::Range { start: lsp_types::Position { mut line, mut character }, .. } = goto_define(src.source(), pos).expect("hover is none");
-        line += 1;
-        character += 1;
-        expect.assert_eq(&format!("{line}:{character}"));
+        let lsp_types::Range { start, .. } = goto_define(src.source(), pos).expect("hover is none");
+        expect.assert_eq(&pos_mark(start, &src));
     }
 
     #[track_caller]
@@ -1112,10 +1118,7 @@ mod tests {
         let pos = lsp_pos(&src.create(TextRange::empty(TextSize::new(index.try_into().unwrap()))));
         let refs = references(src.source(), pos).expect("references is none");
         let refs = refs.into_iter()
-            .map(|lsp_types::Range { start: lsp_types::Position { line, character }, .. }| {
-                (line+1, character+1)
-            })
-            .map(|(line, character)| format!("{line}:{character}\n"))
+            .map(|lsp_types::Range { start, .. }| { pos_mark(start, &src) + "\n" })
             .collect::<String>();
         expect.assert_eq(&refs);
     }
@@ -2093,7 +2096,7 @@ mod tests {
                     {include: "a$0"}
                 ]
             }"#,
-            expect!["4:22"],
+            expect![[r#"4:22    "a": {match: /x/}"#]],
         );
         check_goto_define(
             r#"{
@@ -2105,7 +2108,7 @@ mod tests {
                     {match: include("a$0")}
                 ]
             }"#,
-            expect!["3:22"],
+            expect![[r#"3:22    "a": /x/"#]],
         );
         check_goto_define(
             r#"{
@@ -2116,7 +2119,7 @@ mod tests {
                     {match: /x/ 0: "a$0"}
                 ]
             }"#,
-            expect!["3:22"],
+            expect![[r#"3:22    "a" > "red""#]],
         );
         check_goto_define(
             r#"{
@@ -2125,7 +2128,7 @@ mod tests {
                     "a" > "red$0"
                 ]
             }"#,
-            expect!["3:22"],
+            expect![[r#"3:22    "red" > "string""#]],
         );
         check_goto_define(
             r#"{
@@ -2133,7 +2136,7 @@ mod tests {
                     "$0red" > "string"
                 ]
             }"#,
-            expect!["3:22"],
+            expect![[r#"3:22    "red" > "string""#]],
         );
         check_goto_define(
             r#"{
@@ -2143,7 +2146,7 @@ mod tests {
                     "$0red": /x/
                 ]
             }"#,
-            expect!["5:22"],
+            expect![[r#"5:22    "red": /x/"#]],
         );
         check_goto_define(
             r#"{
@@ -2153,7 +2156,7 @@ mod tests {
                     "$0red": {match: /x/}
                 ]
             }"#,
-            expect!["5:22"],
+            expect![[r#"5:22    "red": {match: /x/}"#]],
         );
         check_goto_define(
             r#"{
@@ -2163,7 +2166,7 @@ mod tests {
                     "$0red": {"css" => ".css"}
                 ]
             }"#,
-            expect!["5:22"],
+            expect![[r#"5:22    "red": {"css" => ".css"}"#]],
         );
     }
 
@@ -2192,8 +2195,8 @@ mod tests {
                 ]
             }"#,
             expect![[r#"
-                13:32
-                8:22
+                13:32   {include: "a"}
+                8:22    "a": {match: /x/, 0: "a"}
             "#]],
         );
         check_references(
@@ -2219,8 +2222,8 @@ mod tests {
                 ]
             }"#,
             expect![[r#"
-                15:49
-                7:22
+                15:49   start: {match: include("a")}
+                7:22    "a": /x/
             "#]],
         );
         check_references(
@@ -2246,8 +2249,8 @@ mod tests {
                 ]
             }"#,
             expect![[r#"
-                17:39
-                9:22
+                17:39   include: "a"
+                9:22    "a": {"css" => ".css"}
             "#]],
         );
         check_references(
@@ -2273,10 +2276,10 @@ mod tests {
                 ]
             }"#,
             expect![[r#"
-                8:43
-                10:58
-                4:28
-                3:22
+                8:43    "a": {match: /x/, 0: "a"}
+                10:58   "foo": {start: {match: /x/}, style: "a"}
+                4:28    "x" > "a"
+                3:22    "a" > "red"
             "#]],
         );
         check_references(
@@ -2298,11 +2301,11 @@ mod tests {
                 ]
             }"#,
             expect![[r#"
-                8:43
-                10:58
-                11:78
-                4:28
-                3:22
+                8:43    "a": {match: /x/, 0: "a"}
+                10:58   "foo": {start: {match: /x/}, style: "a"}
+                11:78   "bar": {start: {match: /x/}, style: "parseColor(a, a, a, a)"}
+                4:28    "x" > "a"
+                3:22    "a" > "red"
             "#]],
         );
     }
