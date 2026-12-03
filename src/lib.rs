@@ -144,6 +144,8 @@ enum Location {
     IncludeRegex,
     IncludeMatcher,
     IncludeLanguage,
+    VarGroupRef,
+    VarGroupDef,
     Color,
     Value,
     Group,
@@ -203,6 +205,10 @@ impl Analysis {
                 Location::IncludeMatcher
             }
         }
+        if ast::Export::can_cast(node.kind()) {
+            return Location::VarGroupDef;
+        }
+
         node.ancestors()
             .filter_map(Or::<Or<ast::Pair, ast::Item>, Or<ast::Call, ast::Table>>::cast)
             .find_map(|it| Some(match it {
@@ -251,6 +257,7 @@ impl Analysis {
                     if let Some(name) = call.name() {
                         match name.syntax().text() {
                             "include" => Location::IncludeRegex,
+                            "var" => Location::VarGroupRef,
                             _ => Location::Disabled,
                         }
                     } else {
@@ -456,6 +463,16 @@ impl Analysis {
                     })
                     .collect()
             },
+            Location::VarGroupRef => {
+                let table = elem.ancestors().find_map(ast::Table::cast);
+                table.and_then(exports_of_end).and_then(|exports| {
+                    exports
+                        .map(|name| make_item(name.sym_text(), name.token.text(), ""))
+                        .collect::<Vec<_>>()
+                        .into()
+                }).unwrap_or_default()
+            },
+            Location::VarGroupDef => vec![],
             Location::Group => {
                 ["link", "linkAll", "select"].iter().map(|name| make_item(*name, *name, "")).collect()
             },
@@ -487,6 +504,7 @@ impl Analysis {
             | Location::BuiltinMatcher | Location::BuiltinFormatter
             | Location::BuiltinShrinker | Location::Boolean | Location::Pattern
             | Location::Syntax
+            | Location::VarGroupRef | Location::VarGroupDef
             | Location::Disabled => return None,
             Location::IncludeRegex => {
                 let (name, value) = self.defines().find(|(name, value)| {
@@ -554,7 +572,7 @@ impl Analysis {
         let id = SymId::new(tok.clone());
         let loc = self.location(&tok.parent()?);
 
-        let text_range = match loc {
+        let found = match loc {
             Location::Manifest | Location::CommentDef | Location::Value | Location::Group
             | Location::BuiltinMatcher | Location::BuiltinFormatter | Location::BuiltinShrinker
             | Location::Boolean | Location::Pattern | Location::Syntax
@@ -574,6 +592,12 @@ impl Analysis {
                     id == name && def::is_langs(value)
                 })?.0
             },
+            Location::VarGroupRef => {
+                elem.ancestors().find_map(ast::Table::cast)
+                    .and_then(exports_of_end)?
+                    .find(|target| target == id)?
+            },
+            Location::VarGroupDef => id,
             Location::Defines => {
                 let def = tok.parent_ancestors().find_map(ast::Item::cast).and_then(|it| it.assoc());
                 let def_kind = def.as_ref().map_or(def::ValueKind::Matcher, def::kind);
@@ -587,7 +611,7 @@ impl Analysis {
                     .0
             },
         };
-        Some(text_range)
+        Some(found)
     }
 
     fn references(&self, at: TextRange) -> Option<Vec<SymId>> {
@@ -636,11 +660,8 @@ impl Analysis {
                     .descendants()
                     .filter_map(ast::Call::cast)
                     .filter_map(|call| {
-                        (call.name()?.into_ident()?.text() == "include").then_some(call)
+                        (call.name()?.into_ident()?.text() == "include").then_some(call.string()?.into_string()?)
                     })
-                    .flat_map(|call| call.syntax().children_with_tokens())
-                    .filter_map(NodeOrToken::into_token)
-                    .filter(|it| it.kind() == SyntaxKind::STRING)
                     .map(SymId::new)
                     .filter(|it| it == def_id)
                     .collect()
@@ -653,6 +674,14 @@ impl Analysis {
                     .filter(|value| self.location(value.syntax()) == Location::IncludeLanguage)
                     .filter_map(|value| value.into_literal()?.lit()?.into_string())
                     .map(SymId::new)
+                    .filter(|it| it == def_id)
+                    .collect()
+            },
+            Location::VarGroupRef | Location::VarGroupDef => {
+                def_id.token.parent_ancestors().find_map(ast::Export::cast)
+                    .and_then(vars_of)
+                    .into_iter()
+                    .flatten()
                     .filter(|it| it == def_id)
                     .collect()
             },
@@ -763,6 +792,7 @@ impl Analysis {
     }
 }
 
+#[derive(Debug)]
 struct SymId {
     token: SyntaxToken,
     range: TextRange,
@@ -840,6 +870,42 @@ fn extract_style(tok: &SyntaxToken) -> (&str, TextRange) {
     }
 
     (text, range)
+}
+
+fn exports_of_end(table: ast::Table) -> Option<impl Iterator<Item = SymId>> {
+    let in_pair = table.syntax().parent().and_then(ast::Pair::cast)?;
+    let is_end = in_pair.key()?.into_ident()?.text() == "end";
+
+    if !is_end {
+        return None;
+    }
+
+    let region = in_pair.syntax().parent().and_then(ast::Table::cast)?;
+    let ast::Value::Table(start) = region.get(|k| k == "start").next()? else { return None };
+    let exports = start.exports()
+        .filter_map(|it| it.name()?.into_string())
+        .map(SymId::new);
+    Some(exports)
+}
+
+fn vars_of(export: ast::Export) -> Option<impl Iterator<Item = SymId>> {
+    let table = export.syntax().ancestors().find_map(ast::Table::cast)?;
+    let in_pair = table.syntax().parent().and_then(ast::Pair::cast)?;
+    let is_start = in_pair.key()?.into_ident()?.text() == "start";
+
+    if !is_start {
+        return None;
+    }
+
+    let region = in_pair.syntax().parent().and_then(ast::Table::cast)?;
+    let ast::Value::Table(end) = region.get(|k| k == "end").next()? else { return None };
+    let vars = end.syntax()
+        .children()
+        .filter_map(ast::Call::cast)
+        .filter(|call| call.name().is_some_and(|name| name.syntax().text() == "var"))
+        .filter_map(|call| call.string()?.into_string())
+        .map(SymId::new);
+    Some(vars)
 }
 
 #[test]
@@ -1859,6 +1925,23 @@ mod tests {
     }
 
     #[test]
+    fn test_var_ref_completion() {
+        check(
+            r#"{
+                contains: [
+                    {
+                        start: {match: /(.)/ export: 1 => "foo"}
+                        end: {match: var("$0")}
+                    }
+                ]
+            }"#,
+            expect![[r#"
+                foo
+            "#]],
+        );
+    }
+
+    #[test]
     fn test_style_completion() {
         check(
             r#"{
@@ -2168,6 +2251,21 @@ mod tests {
             }"#,
             expect![[r#"5:22    "red": {"css" => ".css"}"#]],
         );
+        check_goto_define(
+            r#"{
+                contains: [
+                    {
+                        start: {
+                            match: /(.)(.)/
+                            export: 1 => "foo"
+                            export: 2 => "bar"
+                        }
+                        end: {match: var("foo$0")}
+                    }
+                ]
+            }"#,
+            expect![[r#"6:43    export: 1 => "foo""#]],
+        );
     }
 
     #[test]
@@ -2306,6 +2404,23 @@ mod tests {
                 11:78   "bar": {start: {match: /x/}, style: "parseColor(a, a, a, a)"}
                 4:28    "x" > "a"
                 3:22    "a" > "red"
+            "#]],
+        );
+        check_references(
+            r#"{
+                contains: [
+                    {
+                        start: {
+                            match: /(.)(.)/
+                            export: 1 => "$0foo"
+                            export: 2 => "bar"
+                        }
+                        end: {match: var("foo")}
+                    }
+                ]
+            }"#,
+            expect![[r#"
+                6:43    export: 1 => "foo"
             "#]],
         );
     }

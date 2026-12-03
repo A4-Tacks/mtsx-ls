@@ -4,7 +4,7 @@ use parser::{AstNode, NodeOrToken, SyntaxKind, SyntaxNode, SyntaxToken};
 use crate::AstToken;
 
 macro_rules! impl_ast_token_for_enum {
-    ($name:ident $(. $variant:ident)+ for $parent:ident.$method:ident) => {
+    ($name:ident $(. $variant:ident)+ for $parent:ident.$method:ident $($rest:tt)*) => {
         impl $parent {
             pub fn $method(&self) -> Option<$name> {
                 self.syntax().children_with_tokens()
@@ -15,7 +15,7 @@ macro_rules! impl_ast_token_for_enum {
                     })
             }
         }
-        impl_ast_token_for_enum!($name $(.$variant)+);
+        impl_ast_token_for_enum!($name $(.$variant)+ $($rest)*);
     };
     ($name:ident $(. $variant:ident)+) => {
         #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -166,9 +166,10 @@ macro_rules! define_nodes {
 
 define_nodes! {
     SourceFile.SOURCE_FILE [table.Table];
-    Table.TABLE [*pairs.Pair, *maps.Map];
+    Table.TABLE [*pairs.Pair, *maps.Map, *exports.Export];
     Pair.PAIR [value.Value];
     Map.MAP [];
+    Export.EXPORT [];
     Literal.LITERAL [];
     Join.JOIN [];
     Array.ARRAY [*items.Item];
@@ -181,7 +182,8 @@ impl_ast_token_for_enum!(Key.IDENT.NUMBER for Pair.key);
 impl_ast_token_for_enum!(CallName.IDENT for Call.name);
 impl_ast_token_for_enum!(Lit.BUILTIN.STRING.NUMBER.REGEX.MARK.COLOR.STYLE.IDENT for Literal.lit);
 impl_ast_token_for_enum!(Mappat.STRING.IDENT);
-impl_ast_token_for_enum!(Str.STRING);
+impl_ast_token_for_enum!(Str.STRING for Export.name for Call.string);
+impl_ast_token_for_enum!(Number.NUMBER for Export.group);
 
 impl Item {
     fn value_pair(&self) -> (Option<Value>, Option<SyntaxToken>, Option<Value>) {

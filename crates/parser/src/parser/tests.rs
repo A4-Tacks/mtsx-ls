@@ -69,6 +69,60 @@ fn parse_table() {
     );
     check(
         r#"{
+            start: {match: /(.)/ export: 1 => "name"}
+            end: {match: var("name")}
+        }"#,
+        expect![[r#"
+            SOURCE_FILE@0..103
+              TABLE@0..103
+                L_CURLY@0..1 "{"
+                WHITESPACE@1..14 "\n            "
+                PAIR@14..55
+                  IDENT@14..19 "start"
+                  COLON@19..20 ":"
+                  WHITESPACE@20..21 " "
+                  TABLE@21..55
+                    L_CURLY@21..22 "{"
+                    PAIR@22..34
+                      IDENT@22..27 "match"
+                      COLON@27..28 ":"
+                      WHITESPACE@28..29 " "
+                      LITERAL@29..34
+                        REGEX@29..34 "/(.)/"
+                    WHITESPACE@34..35 " "
+                    EXPORT@35..54
+                      EXPORT_KW@35..41 "export"
+                      COLON@41..42 ":"
+                      WHITESPACE@42..43 " "
+                      NUMBER@43..44 "1"
+                      WHITESPACE@44..45 " "
+                      FAT_ARROW@45..47 "=>"
+                      WHITESPACE@47..48 " "
+                      STRING@48..54 "\"name\""
+                    R_CURLY@54..55 "}"
+                WHITESPACE@55..68 "\n            "
+                PAIR@68..93
+                  IDENT@68..71 "end"
+                  COLON@71..72 ":"
+                  WHITESPACE@72..73 " "
+                  TABLE@73..93
+                    L_CURLY@73..74 "{"
+                    PAIR@74..92
+                      IDENT@74..79 "match"
+                      COLON@79..80 ":"
+                      WHITESPACE@80..81 " "
+                      CALL@81..92
+                        IDENT@81..84 "var"
+                        L_PAREN@84..85 "("
+                        STRING@85..91 "\"name\""
+                        R_PAREN@91..92 ")"
+                    R_CURLY@92..93 "}"
+                WHITESPACE@93..102 "\n        "
+                R_CURLY@102..103 "}"
+        "#]],
+    );
+    check(
+        r#"{
             missing:
         }
      // ^ unexpected `}`, expected value"#,

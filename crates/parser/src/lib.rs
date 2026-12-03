@@ -33,18 +33,20 @@ pub enum SyntaxKind {
     PAIR,
     JOIN,
     MAP,
+    EXPORT,
     CALL,
     ITEM,
     LITERAL,
 
-    IDENT,   // a
-    STRING,  // "a"
-    REGEX,   // /a/
-    NUMBER,  // 123
-    COLOR,   // #ff1b1b
-    BUILTIN, // #xxx#
-    MARK,    // <abc>
-    STYLE,   // @B
+    IDENT,      // a
+    STRING,     // "a"
+    REGEX,      // /a/
+    NUMBER,     // 123
+    COLOR,      // #ff1b1b
+    BUILTIN,    // #xxx#
+    MARK,       // <abc>
+    STYLE,      // @B
+    EXPORT_KW,  // export
 
     COMMA,
     COLON,
@@ -107,6 +109,8 @@ impl SyntaxKind {
             SyntaxKind::COLOR => "color",
             SyntaxKind::BUILTIN => "builtin",
             SyntaxKind::MARK => "mark",
+            SyntaxKind::EXPORT => "export",
+            SyntaxKind::EXPORT_KW => "export keyword",
             SyntaxKind::STYLE => "style",
             SyntaxKind::COMMA => "comma",
             SyntaxKind::COLON => "colon",
@@ -135,6 +139,7 @@ macro_rules! T {
     (+)   => { $crate::SyntaxKind::PLUS };
     (>)   => { $crate::SyntaxKind::R_ANGLE };
     (=>)   => { $crate::SyntaxKind::FAT_ARROW };
+    (export) => { $crate::SyntaxKind::EXPORT_KW };
     ('{') => { $crate::SyntaxKind::L_CURLY };
     ('}') => { $crate::SyntaxKind::R_CURLY };
     ('[') => { $crate::SyntaxKind::L_BRACK };

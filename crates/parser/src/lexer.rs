@@ -86,7 +86,7 @@ fn lex<'input>(source: &mut &'input str) -> Option<(SyntaxKind, &'input str)> {
         once && (a || end && std::mem::take(&mut once))
     };
 
-    let (kind, content) = if any!(" \t\r\n", ch) {
+    let (mut kind, content) = if any!(" \t\r\n", ch) {
         (WHITESPACE, source.take(any!(" \t\r\n")))
     } else if source.starts_with("//") {
         (COMMENT, source.take(any!(^"\n")))
@@ -133,6 +133,10 @@ fn lex<'input>(source: &mut &'input str) -> Option<(SyntaxKind, &'input str)> {
         };
         (syntax_kind, source.split_off(ch.len_utf8()))
     };
+    match (kind, content) {
+        (IDENT, "export") => kind = EXPORT_KW,
+        _ => (),
+    }
     assert!(!content.is_empty(), "{kind:?}");
     Some((kind, content))
 }

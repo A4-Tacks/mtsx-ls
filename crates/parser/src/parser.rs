@@ -5,13 +5,14 @@ use crate::{SyntaxKind, SyntaxNode, T, lexer::Lexer};
 use SyntaxKind::*;
 
 // SOURCE_FILE  = TABLE
-// TABLE        = "{" (PAIR | MAP)* "}"
+// TABLE        = "{" (PAIR | MAP | EXPORT)* "}"
 // PAIR         = key ":" value [","]
 // key          = IDENT | NUMBER
 // value        = JOIN | TABLE | ARRAY | LITERAL | CALL
 // LITERAL      = BUILTIN | STRING | NUMBER | REGEX | MARK | COLOR | STYLE | IDENT
 // JOIN         = value "+" value
 // MAP          = mappat "=>" STRING [","]
+// EXPORT       = EXPORT_KW ":" NUMBER "=>" STRING [","]
 // mappat       = STRING | IDENT
 // ARRAY        = "{" ITEM "}"
 // ITEM         = value [":" value | ">" value | "=>" IDENT] [","]
@@ -174,6 +175,8 @@ impl<'input> Parser<'input> {
         while !self.current().is_close_delim() && !self.is_eof() {
             if matches!(self.current(), IDENT | NUMBER | STRING | T![:] | L_CURLY | L_BRACK | L_PAREN) {
                 self.pair_or_map();
+            } else if matches!(self.current(), T![export]) {
+                self.export();
             } else {
                 let tok = self.current().human_readable();
                 self.bump_error(format_args!("unexpected {tok}, expected ident or number or string"));
@@ -211,6 +214,17 @@ impl<'input> Parser<'input> {
         }
         self.eat(T![,]);
         self.node(kind, mark);
+    }
+
+    fn export(&mut self) {
+        let mark = self.mark();
+        self.bump(T![export]);
+        self.bump_or_expect(T![:]);
+        self.bump_or_expect(NUMBER);
+        self.bump_or_expect(T![=>]);
+        self.bump_or_expect(STRING);
+        self.eat(T![,]);
+        self.node(EXPORT, mark);
     }
 
     fn array(&mut self) {
