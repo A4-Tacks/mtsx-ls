@@ -6,7 +6,9 @@ edition = "2024"
 [dependencies]
 rowan.workspace = true
 char-classes.workspace = true
-expect-test.workspace = true
 text-size.workspace = true
-test-utils.workspace = true
 either.workspace = true
+
+[dev-dependencies]
+test-utils.workspace = true
+expect-test.workspace = true
